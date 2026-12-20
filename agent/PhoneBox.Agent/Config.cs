@@ -2440,7 +2440,10 @@ public sealed partial class ConfigStore(string path)
             .Select(d => new ClaudeCredentialDir { Label = d.Label?.Trim() ?? "", Dir = d.Dir?.Trim() ?? "", NoQuota = d.NoQuota })
             .Select(d => (d, key: d.Label.Length is > 0 and <= ClaudeCredentialDir.MaxLabel && System.IO.Path.IsPathFullyQualified(d.FullPath()) ? d.TryKey() : null))
             .Where(x => x.key is not null && x.key != defaultClaude)
-            .DistinctBy(x => x.key).Select(x => x.d).DistinctBy(d => d.Label, StringComparer.OrdinalIgnoreCase).Take(10).ToArray();
+            // one row per folder: the first row's label and folder stay, and a No quota card ticked on any of them counts
+            .GroupBy(x => x.key)
+            .Select(g => new ClaudeCredentialDir { Label = g.First().d.Label, Dir = g.First().d.Dir, NoQuota = g.Any(x => x.d.NoQuota) })
+            .DistinctBy(d => d.Label, StringComparer.OrdinalIgnoreCase).Take(10).ToArray();
         // the other accounts of the quota providers: a known provider, a label and a key or path, each account once
         var quotaAccounts = (c.QuotaAccounts ?? [])
             .OfType<QuotaAccount>()

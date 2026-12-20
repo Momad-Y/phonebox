@@ -155,6 +155,22 @@ public class ConfigTests
     }
 
     [Fact]
+    public void WhenTwoRowsNameTheSameFolderNoQuotaFromEitherOneIsKept()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "claude-remote");
+        var other = Path.Combine(Path.GetTempPath(), "claude-other");
+        var c = Load(JsonSerializer.Serialize(new { claude = new { extraCredentialDirs = new object[]
+        {
+            new { label = "first", dir = folder },
+            new { label = "second", dir = folder + Path.DirectorySeparatorChar, noQuota = true }, // the same folder, spelled differently
+            new { label = "plain", dir = other },
+            new { label = "plain-again", dir = other },
+        } } }));
+        Assert.Equal(["first", "plain"], c.Claude.ExtraCredentialDirs.Select(d => d.Label)); // the first row's label and folder stay
+        Assert.Equal([true, false], c.Claude.ExtraCredentialDirs.Select(d => d.NoQuota));
+    }
+
+    [Fact]
     public void ExtraClaudeLabelsAreUniqueAndShortBecauseTheyMakeTheCardId()
     {
         string Dir(string name) => Path.Combine(Path.GetTempPath(), name); // fully qualified on every platform
