@@ -115,6 +115,21 @@ public class ConfigTests
     }
 
     [Fact]
+    public void AnExtraClaudeFolderCanBeKeptOutOfTheQuotaCardsAndNormalizingKeepsThat()
+    {
+        string Dir(string name) => Path.Combine(Path.GetTempPath(), name); // fully qualified on every platform
+        var c = Load(JsonSerializer.Serialize(new { claude = new { extraCredentialDirs = new object[]
+        {
+            new { label = "remote", dir = Dir("remote"), noQuota = true },
+            new { label = "work", dir = Dir("work") },
+            new { label = "home", dir = Dir("home"), noQuota = false },
+        } } }));
+        Assert.True(c.Claude.ExtraCredentialDirs.Single(d => d.Label == "remote").NoQuota);
+        Assert.False(c.Claude.ExtraCredentialDirs.Single(d => d.Label == "work").NoQuota); // a missing value is off
+        Assert.False(c.Claude.ExtraCredentialDirs.Single(d => d.Label == "home").NoQuota); // so is an explicit false
+    }
+
+    [Fact]
     public void ExtraClaudeLabelsAreUniqueAndShortBecauseTheyMakeTheCardId()
     {
         string Dir(string name) => Path.Combine(Path.GetTempPath(), name); // fully qualified on every platform

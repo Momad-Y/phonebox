@@ -936,6 +936,9 @@ public sealed class ClaudeCredentialDir
     public const int MaxLabel = 20;
     public string Label { get; set; } = "";
     public string Dir { get; set; } = "";
+    /// <summary>Extra Claude folders only: no quota card for this folder, and no request for its quota. Its sessions are
+    /// still read. For a folder that holds no sign-in of its own, such as a copy of another machine's session files.</summary>
+    public bool NoQuota { get; set; }
     /// <summary>The folder with a leading ~ turned into the home folder.</summary>
     public string FullPath() => Dir.StartsWith('~') ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + Dir[1..] : Dir;
     /// <summary>One identity for the folder however it is spelled: the full path without a trailing separator, case
@@ -2432,7 +2435,7 @@ public sealed partial class ConfigStore(string path)
         var defaultClaude = ClaudeCredentialDir.KeyOf(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude"));
         c.Claude.ExtraCredentialDirs = (c.Claude.ExtraCredentialDirs ?? [])
             .OfType<ClaudeCredentialDir>()
-            .Select(d => new ClaudeCredentialDir { Label = d.Label?.Trim() ?? "", Dir = d.Dir?.Trim() ?? "" })
+            .Select(d => new ClaudeCredentialDir { Label = d.Label?.Trim() ?? "", Dir = d.Dir?.Trim() ?? "", NoQuota = d.NoQuota })
             .Select(d => (d, key: d.Label.Length is > 0 and <= ClaudeCredentialDir.MaxLabel && System.IO.Path.IsPathFullyQualified(d.FullPath()) ? d.TryKey() : null))
             .Where(x => x.key is not null && x.key != defaultClaude)
             .DistinctBy(x => x.key).Select(x => x.d).DistinctBy(d => d.Label, StringComparer.OrdinalIgnoreCase).Take(10).ToArray();
