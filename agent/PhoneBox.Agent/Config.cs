@@ -445,8 +445,33 @@ public sealed class AgentConfig
     private bool WidgetShowsCard(WidgetConfig w, string id, string provider)
     {
         if (w.Opt("providers") is { ValueKind: JsonValueKind.Array } arr)
-            return arr.EnumerateArray().Any(e => e.ValueKind == JsonValueKind.String && e.GetString() is var p && (p == id || p == provider));
+            return !HiddenAccounts(w).Contains(id)
+                && arr.EnumerateArray().Any(e => e.ValueKind == JsonValueKind.String && e.GetString() is var p && (p == id || p == provider));
         return CodexBar.Providers.Any(p => p == id || p == provider);
+    }
+
+    /// <summary>The most accounts one widget can keep out of its cards.</summary>
+    internal const int MaxHiddenAccounts = 32;
+
+    /// <summary>
+    /// The cards a widget with its own Providers list keeps out (#2141): its <c>hiddenAccounts</c>, as the panel's
+    /// <c>hiddenAccountsFor</c> reads them. Only <c>provider@label</c> ids count, so the main account is never hidden this
+    /// way (unticking the provider does that). Trimmed, each once, the first <see cref="MaxHiddenAccounts"/>. A widget that
+    /// follows the shared list has no list to hide from, and a missing or malformed value hides nothing.
+    /// </summary>
+    internal static HashSet<string> HiddenAccounts(WidgetConfig w)
+    {
+        var hidden = new HashSet<string>(StringComparer.Ordinal);
+        if (w.Opt("providers") is not { ValueKind: JsonValueKind.Array }
+            || w.Opt("hiddenAccounts") is not { ValueKind: JsonValueKind.Array } arr) return hidden;
+        foreach (var e in arr.EnumerateArray())
+        {
+            if (hidden.Count >= MaxHiddenAccounts) break;
+            if (e.ValueKind != JsonValueKind.String || e.GetString()?.Trim() is not { } id) continue;
+            var at = id.IndexOf('@');
+            if (at > 0 && at < id.Length - 1) hidden.Add(id);
+        }
+        return hidden;
     }
 
     /// <summary>Native Copilot polling also requires the desktop opt-in, even for a widget with its own provider choice.</summary>
@@ -457,8 +482,13 @@ public sealed class AgentConfig
     private bool ProviderSelected(WidgetConfig w, string id)
     {
         if (w.Opt("providers") is { ValueKind: JsonValueKind.Array } arr)
+        {
+            // an account the widget hides doesn't count: a list that names only hidden accounts of this provider shows none of it
+            var hidden = HiddenAccounts(w);
             // case-sensitive, as the panel compares them: "CODEX" shows no Codex card, so it starts no polling either
-            return arr.EnumerateArray().Any(e => e.ValueKind == JsonValueKind.String && ProviderMatches(e.GetString(), id));
+            return arr.EnumerateArray().Any(e => e.ValueKind == JsonValueKind.String && e.GetString() is { } chosen
+                && ProviderMatches(chosen, id) && !hidden.Contains(chosen));
+        }
         return CodexBar.Providers.Any(p => p == id);
     }
 

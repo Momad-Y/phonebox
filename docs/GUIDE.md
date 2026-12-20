@@ -424,6 +424,13 @@ relative path would depend on the folder the agent was started in, so such an ac
 is not read, and stays in the list to be fixed. Like the provider's own key, an account is read only while an enabled
 page shows that provider's quotas. Renaming an account keeps its key; removing the account removes it.
 
+To keep single accounts out of one widget, give that widget its own list (untick **Follow my AI providers**) and untick
+the accounts under the provider: with the provider ticked, its accounts show as ticked and unticking one hides just that
+card, while the provider's own card stays. The widget saves them as `hiddenAccounts` (`provider@label` ids, at most 32).
+Unticking the provider hides it with all its accounts, as before. A card hidden in one widget is still read while another
+widget shows it, and not once no widget does. Widgets that follow the shared list show every account of the providers
+ticked under **Tracked AI services**, and an app version that doesn't know `hiddenAccounts` shows the card as before.
+
 **Command Code quotas** are off by default: tick **Command Code** in **Settings › General › AI quotas & CodexBar** (or pick
 it in a widget). PhoneBox reads the account summary the Command Code app keeps on this computer
 (`%APPDATA%\Command Code\app-state.json` on Windows, `~/Library/Application Support/Command Code/app-state.json` on

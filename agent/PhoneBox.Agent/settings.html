@@ -2513,6 +2513,14 @@ const FOLLOWS_SHARED = new Set(['clock', 'quotas', 'codexbar']);
 // and OpenCode needs an active session, so they are off until someone ticks them (Config.cs keeps the same default).
 const DEFAULT_PROVIDERS = ['claude', 'codex', 'antigravity', 'grok', 'vibe'];
 const ALL_PROVIDERS = [...DEFAULT_PROVIDERS, 'ollama', 'opencode', 'opencodego', 'zai', 'minimax', 'kimi', 'commandcode', 'cline', 'kiro', 'copilot', 'kilo'];
+// The most accounts one widget can hide, and how its hiddenAccounts are read (#2141): the same rule as hiddenAccountsFor in
+// main.js and HiddenAccounts in Config.cs. Only `provider@label` ids count, trimmed, each once, the first 32.
+const MAX_HIDDEN_ACCOUNTS = 32;
+const normalizeHiddenAccounts = (list) => {
+  if (!Array.isArray(list)) return [];
+  const ids = list.filter((x) => typeof x === 'string').map((x) => x.trim()).filter((x) => { const at = x.indexOf('@'); return at > 0 && at < x.length - 1; });
+  return [...new Set(ids)].slice(0, MAX_HIDDEN_ACCOUNTS);
+};
 const sharedProviders = () => Array.isArray(cfg.codexBar?.providers) ? cfg.codexBar.providers : DEFAULT_PROVIDERS;
 const followsShared = (w) => FOLLOWS_SHARED.has(w.type) && !Array.isArray(w.options?.providers);
 function optVal(w, o) {
@@ -3998,10 +4006,31 @@ function optionField(w, o, onValChange, stack) {
       const canFollow = o.key === 'providers' && FOLLOWS_SHARED.has(w.type);
       const following = () => canFollow && followsShared(w);
       let currentChoices = [...(o.choices || [])];
+      // Accounts of a provider ("claude@work", #2141): with the provider itself in the list an account shows unless the
+      // widget hides it (hiddenAccounts); without it, the list names the accounts that show, as before.
+      const isAccount = (k) => o.key === 'providers' && String(k).includes('@');
+      const providerOf = (k) => String(k).split('@')[0];
+      const hiddenNow = () => following() ? [] : normalizeHiddenAccounts(w.options?.hiddenAccounts);
+      const accountShown = (k, selected) => !hiddenNow().includes(k) && (selected.includes(k) || selected.includes(providerOf(k)));
+      const setHidden = (list) => {
+        if (list.length) { set('hiddenAccounts', list); return; }
+        // nothing hidden: the widget keeps no such list, like one that never had it
+        const { hiddenAccounts: _gone, ...rest } = w.options || {};
+        w.options = rest;
+        if (onValChange) onValChange('hiddenAccounts', undefined); else { changed(); renderCanvas(); }
+      };
       const renderChoices = (choices) => {
         currentChoices = choices;
         const selected = cur();
-        optsBox.replaceChildren(...choices.map(([k, l]) => h('label', { class: 'check' }, h('input', { type: 'checkbox', value: k, checked: selected.includes(k), disabled: following(), onchange: (e) => {
+        optsBox.replaceChildren(...choices.map(([k, l]) => h('label', { class: 'check' }, h('input', { type: 'checkbox', value: k, checked: isAccount(k) ? accountShown(k, selected) : selected.includes(k), disabled: following(), onchange: (e) => {
+          if (isAccount(k) && cur().includes(providerOf(k))) {
+            // the provider is ticked: this account is shown or hidden, the list itself stays
+            const hidden = new Set(hiddenNow());
+            if (e.target.checked) hidden.delete(k); else hidden.add(k);
+            if (hidden.size > MAX_HIDDEN_ACCOUNTS) { e.target.checked = true; return; }
+            setHidden([...hidden]);
+            return;
+          }
           const picked = new Set(cur());
           if (e.target.checked) picked.add(k); else picked.delete(k);
           const knownOrder = currentChoices.map((c) => c[0]).filter((x) => picked.has(x));
@@ -4009,6 +4038,7 @@ function optionField(w, o, onValChange, stack) {
           const next = [...knownOrder, ...preservedUnknown];
           if (!next.length) { e.target.checked = true; toast(t('s.js.keepOne'), true); return; }
           const keepFocus = e.target === document.activeElement;
+          if (e.target.checked && isAccount(k) && hiddenNow().includes(k)) setHidden(hiddenNow().filter((x) => x !== k));
           set(o.key, next);
           if (!drives) return;
           renderInspector();
