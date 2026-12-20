@@ -130,6 +130,31 @@ public class ConfigTests
     }
 
     [Fact]
+    public void AMalformedNoQuotaValueStaysOffAndDoesNotDiscardTheOtherSettings()
+    {
+        string Dir(string name) => Path.Combine(Path.GetTempPath(), name); // fully qualified on every platform
+        var c = Load(JsonSerializer.Serialize(new { claude = new { replyOnStop = true, extraCredentialDirs = new object[]
+        {
+            new { label = "text", dir = Dir("a"), noQuota = "true" },
+            new { label = "nothing", dir = Dir("b"), noQuota = (string?)null },
+            new { label = "number", dir = Dir("c"), noQuota = 1 },
+            new { label = "on", dir = Dir("d"), noQuota = true },
+        } } }));
+        Assert.True(c.Claude.ReplyOnStop); // the rest of the file is still read
+        Assert.Equal(["text", "nothing", "number", "on"], c.Claude.ExtraCredentialDirs.Select(d => d.Label));
+        Assert.Equal([false, false, false, true], c.Claude.ExtraCredentialDirs.Select(d => d.NoQuota));
+    }
+
+    [Fact]
+    public void NoQuotaIsOnlyWrittenWhenItIsOnSoSavedRowsKeepTheirShape()
+    {
+        var off = JsonSerializer.Serialize(new ClaudeCredentialDir { Label = "work", Dir = "/x" }, ConfigStore.WriteOpts);
+        var on = JsonSerializer.Serialize(new ClaudeCredentialDir { Label = "work", Dir = "/x", NoQuota = true }, ConfigStore.WriteOpts);
+        Assert.DoesNotContain("noQuota", off);
+        Assert.Contains("\"noQuota\": true", on);
+    }
+
+    [Fact]
     public void ExtraClaudeLabelsAreUniqueAndShortBecauseTheyMakeTheCardId()
     {
         string Dir(string name) => Path.Combine(Path.GetTempPath(), name); // fully qualified on every platform

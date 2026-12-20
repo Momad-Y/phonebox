@@ -938,6 +938,8 @@ public sealed class ClaudeCredentialDir
     public string Dir { get; set; } = "";
     /// <summary>Extra Claude folders only: no quota card for this folder, and no request for its quota. Its sessions are
     /// still read. For a folder that holds no sign-in of its own, such as a copy of another machine's session files.</summary>
+    [JsonConverter(typeof(OptInBoolJsonConverter))] // a hand-edited string or null keeps it off, without rejecting the file
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] // only written when on: saved { label, dir } rows keep their shape
     public bool NoQuota { get; set; }
     /// <summary>The folder with a leading ~ turned into the home folder.</summary>
     public string FullPath() => Dir.StartsWith('~') ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + Dir[1..] : Dir;
