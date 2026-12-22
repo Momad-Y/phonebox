@@ -112,6 +112,17 @@ class MainActivity : Activity(), SensorEventListener {
     }
     private val haVoiceTts by haVoiceTtsLazy
     private lateinit var link: AgentLink
+    // The other paired computers' waiting cards, for the panel's banner (#2169): asked only while the panel is on screen
+    // and not released by standby, and only while the panel wants them (its Display switch, not the night screen)
+    private val otherPcsWatchLazy = lazy {
+        OtherPcsWatch(link, { resumed && !destroyed && (standbyMode == "off" || standbyHostAlive) }) { json ->
+            runOnUiThread {
+                if (!destroyed && resumed && hasWeb)
+                    web.evaluateJavascript("window.onOtherPcsWaiting && window.onOtherPcsWaiting(${JSONObject.quote(json.toString())})", null)
+            }
+        }
+    }
+    private val otherPcsWatch by otherPcsWatchLazy
     private lateinit var stream: AgentStream
     private val haVoiceRequestGate = Any()
     private val haVoiceRequests = mutableMapOf<Int, Future<*>>()
@@ -233,6 +244,7 @@ class MainActivity : Activity(), SensorEventListener {
         // own, so after clearFlags the old keep-awake wakelock would linger and the screen would never sleep
         // (measured on Android 11). One layout request is enough - the traversal follows.
         window.decorView.requestLayout()
+        if (otherPcsWatchLazy.isInitialized()) otherPcsWatch.update() // a released screen asks the other computers nothing
     }
 
     /** The panel pushes the configured standby mode and grace from its bridge thread. */
@@ -557,6 +569,7 @@ class MainActivity : Activity(), SensorEventListener {
         setContentView(web)
         updateStandbyMode()
 
+        clearStalePanelCache()
         if (panelPreferences.getBoolean(STORAGE_MOVED, false)) loadPanel() else moveStorage()
         hideSystemUi()
         if (savedInstanceState == null) standbyNoteAgentWake(intent)   // not again after a configuration change
@@ -578,7 +591,10 @@ class MainActivity : Activity(), SensorEventListener {
             javaScriptEnabled = true
             domStorageEnabled = true
             mediaPlaybackRequiresUserGesture = false
-            cacheMode = WebSettings.LOAD_NO_CACHE
+            // LOAD_DEFAULT: the WebView may keep the panel's files in its cache, which is what lets V8 reuse its
+            // compiled code cache instead of recompiling ~8 MB of script at every launch (#1652). A stale file can
+            // never answer for a new APK: clearStalePanelCache() drops the cache whenever the app version changes.
+            cacheMode = WebSettings.LOAD_DEFAULT
             textZoom = 100
             // the panel is http, so a plain http page in a frame is not mixed content; this only matters for an
             // https page that loads http parts
@@ -691,8 +707,11 @@ class MainActivity : Activity(), SensorEventListener {
             softwareGraphics = decision.software
             if (decision.state != saved) SafeGraphics.save(panelPreferences, decision.state)
             if (decision.safe) Log.w("PhoneBox", "safe graphics on (mode ${decision.state.mode.value}, software ${decision.software}, native crashes: " +
-                "${SafeGraphics.nativeCrashes(exits, now, packageName, saved.modeSetAtMs)})")
-            if (decision.tellUser) Toast.makeText(this, pairingContext().getString(R.string.safe_graphics_on), Toast.LENGTH_LONG).show()
+                "${SafeGraphics.nativeCrashes(exits, now, packageName, SafeGraphics.since(saved))})")
+            decision.notice?.let { notice ->
+                val text = if (notice == SafeGraphics.Notice.SOFTWARE) R.string.safe_graphics_software else R.string.safe_graphics_on
+                Toast.makeText(this, pairingContext().getString(text), Toast.LENGTH_LONG).show()
+            }
         } catch (e: Throwable) {
             Log.w("PhoneBox", "safe graphics: could not decide", e)
         }
@@ -1181,6 +1200,7 @@ class MainActivity : Activity(), SensorEventListener {
         notifySystemTheme(web) // the phone's light/dark setting may have changed meanwhile
         link.searchesAutomatically = true // the automatic Wi-Fi search runs from here only, while the panel is on screen
         stream.start()
+        if (otherPcsWatchLazy.isInitialized()) otherPcsWatch.update()
         // the phone's own music for the Now playing widget: told about every change while the panel is on screen, and
         // handed what is playing now (the page also asks once when it starts)
         PhoneMediaMonitor.clearReturnWatch()
@@ -1188,6 +1208,9 @@ class MainActivity : Activity(), SensorEventListener {
         // always, whatever the switch says: turning it off on the Phone bridge screen (this activity paused, so no onChange) published
         // "null" to nobody, and the panel would keep showing the song. The page ignores a null after a null, so it costs no redraw.
         pushPhoneMedia(if (BridgePrefs.phoneMediaEnabled(applicationContext)) PhoneMediaMonitor.current() else "null")
+        // the badges of the Apps widget: every change while the panel is on screen, and what changed (or was switched) while it was not
+        AppBadges.onChange = { runOnUiThread { tellAppBadges() } }
+        tellAppBadges()
         hideSystemUi()
         sensors?.getDefaultSensor(Sensor.TYPE_LIGHT)?.let { sensors?.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL) }
         sensors?.getDefaultSensor(Sensor.TYPE_PROXIMITY)?.let { sensors?.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL) }
@@ -1197,6 +1220,10 @@ class MainActivity : Activity(), SensorEventListener {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == Dictation.PERMISSION_REQUEST)
             dictation.onPermission(grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED)
+    }
+
+    private fun tellAppBadges() {
+        if (!destroyed && hasWeb) web.evaluateJavascript("window.dispatchEvent(new Event('phonebadges'))", null)
     }
 
     private fun pushPhoneMedia(json: String) {
@@ -1215,11 +1242,13 @@ class MainActivity : Activity(), SensorEventListener {
         cancelHaVoiceRequests()
         link.searchesAutomatically = false
         PhoneMediaMonitor.onChange = null
+        AppBadges.onChange = null
         dictation.cancel(0) // the microphone is never left open behind another app or a dark screen
         if (haVoiceTtsLazy.isInitialized()) haVoiceTts.stop()
         sensors?.unregisterListener(this)
         sensorHandler.removeCallbacks(lightFlush)
         stream.stop()
+        if (otherPcsWatchLazy.isInitialized()) otherPcsWatch.update()
         // WebView.onPause() leaves JavaScript running: tell the panel to stop polling and refreshing while nobody sees it
         if (hasWeb) {
             web.evaluateJavascript("window.onAppPause && window.onAppPause(true)", null)
@@ -1235,12 +1264,14 @@ class MainActivity : Activity(), SensorEventListener {
         cancelHaVoiceRequests()
         haVoiceExecutor.shutdownNow()
         PhoneMediaMonitor.onChange = null
+        AppBadges.onChange = null
         standbyDestroyed = true
         standbyHandler.removeCallbacks(standbyTick)
         standbyPowerReceiver?.let { runCatching { unregisterReceiver(it) } }
         standbyUsbReceiver?.let { runCatching { unregisterReceiver(it) } }
         standbyScreenReceiver?.let { runCatching { unregisterReceiver(it) } }
         standbyProbes.shutdownNow()
+        if (otherPcsWatchLazy.isInitialized()) otherPcsWatch.close()
         fdChecks.shutdownNow()
         dictation.cancel(0)
         if (bluetoothMicLazy.isInitialized()) bluetoothMic.release()
@@ -1477,6 +1508,17 @@ class MainActivity : Activity(), SensorEventListener {
     // MOVED_KEYS in the new origin and are never written again, so a change made since is kept.
     private var storageMove = 0 // 1: reading the old origin, 2: writing to the new one, 0: done
     private var movedStorage = "null"
+
+    /** Clears the WebView cache after an app update: the panel's files ship with the APK, and a cached old script
+     *  must never answer for the new one. Keeping the cache otherwise (LOAD_DEFAULT above) lets V8 reuse its compiled
+     *  code cache, so a launch after the first skips recompiling the panel's ~8 MB of script (#1652). */
+    private fun clearStalePanelCache() {
+        val code = BuildConfig.VERSION_CODE.toLong()
+        val last = panelPreferences.getLong("panel-cache-version", 0L)
+        if (last == code) return
+        panelPreferences.edit().putLong("panel-cache-version", code).apply()
+        if (last != 0L) web.clearCache(true) // nothing to keep on the very first launch
+    }
 
     private fun moveStorage() {
         storageMove = 1
@@ -1948,6 +1990,15 @@ class MainActivity : Activity(), SensorEventListener {
             }
         }
 
+        /**
+         * The panel's banner for the other paired computers (#2169): on while its Display switch is on and the night screen
+         * is off. Only their count and the banner's fields are asked for, at most every 15 s, while the panel is on screen.
+         */
+        @JavascriptInterface
+        fun watchOtherPcs(key: String, on: Boolean) {
+            if (ok(key) && !destroyed && ::link.isInitialized) otherPcsWatch.want(on)
+        }
+
         @JavascriptInterface
         fun forgetPc(key: String, id: String) {
             if (!ok(key)) return
@@ -2157,6 +2208,19 @@ class MainActivity : Activity(), SensorEventListener {
          */
         @JavascriptInterface
         fun phoneApps(key: String): String = if (ok(key)) livePhoneApps()?.list() ?: "[]" else "[]"
+
+        /** Android's App info for a launcher app, by its package name only; [PhoneApps.openInfo] checks it the same way. */
+        @JavascriptInterface
+        fun appInfo(key: String, pkg: String): Boolean = ok(key) && livePhoneApps()?.openInfo(pkg) == true
+
+        /**
+         * The notification count of each app as {package: count}, or "null" while the badge switch is off or the listener is not
+         * connected (no notification access yet), so the widget can say what is missing (see [AppBadges]); a
+         * "phonebadges" event tells the page to ask again. The counts never leave the phone.
+         */
+        @JavascriptInterface
+        fun appBadges(key: String): String =
+            if (ok(key) && BridgePrefs.badgesEnabled(applicationContext) && PhoneNotificationListener.connected) JSONObject(AppBadges.current()).toString() else "null"
 
         /** Start a launcher app by its package name only; [PhoneApps.launch] checks it against a fresh launcher query. */
         @JavascriptInterface
