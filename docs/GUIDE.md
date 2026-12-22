@@ -442,8 +442,9 @@ To keep single accounts out of one widget, give that widget its own list (untick
 the accounts under the provider: with the provider ticked, its accounts show as ticked and unticking one hides just that
 card, while the provider's own card stays. The widget saves them as `hiddenAccounts` (`provider@label` ids, at most 32).
 Unticking the provider hides it with all its accounts, as before. A card hidden in one widget is still read while another
-widget shows it, and not once no widget does. Widgets that follow the shared list show every account of the providers
-ticked under **Tracked AI services**, and an app version that doesn't know `hiddenAccounts` shows the card as before.
+widget shows it, and not once no widget does; an extra Claude Code folder is the exception, read whatever the widgets
+show, and its own **No quota card** box stops that. Widgets that follow the shared list show every account of the
+providers ticked under **Tracked AI services**, and an app version that doesn't know `hiddenAccounts` shows the card as before.
 
 **Command Code quotas** are off by default: tick **Command Code** in **Settings › General › AI quotas & CodexBar** (or pick
 it in a widget). PhoneBox reads the account summary the Command Code app keeps on this computer

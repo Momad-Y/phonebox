@@ -469,6 +469,10 @@ public sealed class AgentConfig
     /// way (unticking the provider does that). Trimmed, each once, the first <see cref="MaxHiddenAccounts"/>. A widget that
     /// follows the shared list has no list to hide from, and a missing or malformed value hides nothing.
     /// </summary>
+    // ASCII white space only, as the panel and settings.html trim: .NET's Trim and JavaScript's trim disagree on U+FEFF
+    // and U+0085, and a hand-edited id must hide the same card in the agent as in the panel
+    private static readonly char[] AsciiSpace = [' ', '\t', '\n', '\v', '\f', '\r'];
+
     internal static HashSet<string> HiddenAccounts(WidgetConfig w)
     {
         var hidden = new HashSet<string>(StringComparer.Ordinal);
@@ -477,7 +481,7 @@ public sealed class AgentConfig
         foreach (var e in arr.EnumerateArray())
         {
             if (hidden.Count >= MaxHiddenAccounts) break;
-            if (e.ValueKind != JsonValueKind.String || e.GetString()?.Trim() is not { } id) continue;
+            if (e.ValueKind != JsonValueKind.String || e.GetString()?.Trim(AsciiSpace) is not { } id) continue;
             var at = id.IndexOf('@');
             if (at > 0 && at < id.Length - 1) hidden.Add(id);
         }

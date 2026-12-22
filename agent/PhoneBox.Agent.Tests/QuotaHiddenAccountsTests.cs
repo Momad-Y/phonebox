@@ -89,6 +89,17 @@ public sealed class QuotaHiddenAccountsTests : IDisposable
     }
 
     [Fact]
+    public void OnlyAsciiWhiteSpaceIsTrimmedTheWayThePanelDoes()
+    {
+        // tabs and line ends go; U+FEFF and U+0085 stay part of the id, as in the panel's hiddenAccountsFor
+        var c = Load(Quotas("w", """["claude"]""", """["\tclaude@tab\r\n", "\uFEFFclaude@bom", "claude@nel\u0085"]"""));
+
+        Assert.False(c.ShowsQuota("claude@tab"));
+        Assert.True(c.ShowsQuota("claude@bom"));
+        Assert.True(c.ShowsQuota("claude@nel"));
+    }
+
+    [Fact]
     public void AClockStatusLineWithItsOwnListHonoursHiddenAccountsToo()
     {
         var c = Load("""{"id":"c","type":"clock","enabled":true,"options":{"status":true,"providers":["claude"],"hiddenAccounts":["claude@work"]}}""");

@@ -2573,11 +2573,12 @@ const FOLLOWS_SHARED = new Set(['clock', 'quotas', 'codexbar']);
 const DEFAULT_PROVIDERS = ['claude', 'codex', 'antigravity', 'grok', 'vibe'];
 const ALL_PROVIDERS = [...DEFAULT_PROVIDERS, 'ollama', 'opencode', 'opencodego', 'zai', 'minimax', 'kimi', 'stepfun', 'commandcode', 'cline', 'kiro', 'copilot', 'kilo'];
 // The most accounts one widget can hide, and how its hiddenAccounts are read (#2141): the same rule as hiddenAccountsFor in
-// main.js and HiddenAccounts in Config.cs. Only `provider@label` ids count, trimmed, each once, the first 32.
+// main.js and HiddenAccounts in Config.cs. Only `provider@label` ids count, trimmed of ASCII white space, each once, the
+// first 32.
 const MAX_HIDDEN_ACCOUNTS = 32;
 const normalizeHiddenAccounts = (list) => {
   if (!Array.isArray(list)) return [];
-  const ids = list.filter((x) => typeof x === 'string').map((x) => x.trim()).filter((x) => { const at = x.indexOf('@'); return at > 0 && at < x.length - 1; });
+  const ids = list.filter((x) => typeof x === 'string').map((x) => x.replace(/^[ \t\n\v\f\r]+|[ \t\n\v\f\r]+$/g, '')).filter((x) => { const at = x.indexOf('@'); return at > 0 && at < x.length - 1; });
   return [...new Set(ids)].slice(0, MAX_HIDDEN_ACCOUNTS);
 };
 const sharedProviders = () => Array.isArray(cfg.codexBar?.providers) ? cfg.codexBar.providers : DEFAULT_PROVIDERS;
@@ -4140,7 +4141,14 @@ function optionField(w, o, onValChange, stack) {
           const keepFocus = e.target === document.activeElement;
           if (e.target.checked && isAccount(k) && hiddenNow().includes(k)) setHidden(hiddenNow().filter((x) => x !== k));
           set(o.key, next);
-          if (!drives) return;
+          if (!drives) {
+            // an account's box follows its provider's tick: draw the boxes again, hiddenAccounts as they are, and keep
+            // the focus on the box just used
+            if (isAccount(k) || !currentChoices.some(([c]) => isAccount(c))) return;
+            renderChoices(currentChoices);
+            if (keepFocus) optsBox.querySelector(`input[value="${CSS.escape(k)}"]`)?.focus({ preventScroll: true });
+            return;
+          }
           renderInspector();
           if (keepFocus) {
             const group = `[data-multi-option="${CSS.escape(o.key)}"]`;

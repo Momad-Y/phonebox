@@ -92,9 +92,12 @@ test('hiddenAccountsFor trims, de-duplicates, drops what is no account id and ke
     return {
       count: list.length, first: list[0], last: list[list.length - 1],
       followsShared: hiddenAccountsFor({ hiddenAccounts: ['claude@work'] }), notAList: hiddenAccountsFor({ providers: ['claude'], hiddenAccounts: 'claude@work' }),
+      // ASCII white space only, as the agent trims: U+FEFF and U+0085 stay part of the id
+      ascii: hiddenAccountsFor({ providers: ['claude'], hiddenAccounts: ['\tclaude@tab\r\n', '\uFEFFclaude@bom', 'claude@nel\u0085'] }),
     };
   });
-  expect(result).toEqual({ count: 32, first: 'claude@a1', last: 'claude@a32', followsShared: [], notAList: [] });
+  expect(result).toEqual({ count: 32, first: 'claude@a1', last: 'claude@a32', followsShared: [], notAList: [],
+    ascii: ['claude@tab', '\uFEFFclaude@bom', 'claude@nel\u0085'] });
 });
 
 // ---- the editor (settings.html)
@@ -181,6 +184,37 @@ test('unticking the provider keeps its hidden accounts, so ticking it again rest
   expect(await option(page, 'hiddenAccounts')).toEqual(['claude@work']);
   await claude.check();
   await expect(probe.getByRole('checkbox', { name: 'Claude (work)' })).not.toBeChecked();
+});
+
+test('the account boxes follow their provider at once, keeping hiddenAccounts and the focus', async ({ page }) => {
+  await editor(page);
+  const probe = await inspect(page, { type: 'quotas', options: { providers: ['claude', 'codex'], hiddenAccounts: ['claude@work'] } });
+  const claude = probe.getByRole('checkbox', { name: 'Claude', exact: true });
+  const work = probe.getByRole('checkbox', { name: 'Claude (work)' }), home = probe.getByRole('checkbox', { name: 'Claude (home)' });
+  await expect(home).toBeChecked();
+
+  await claude.focus();
+  await page.keyboard.press('Space'); // untick Claude from the keyboard: its cards are gone, so are their ticks
+  await expect(claude).not.toBeChecked();
+  await expect(home).not.toBeChecked();
+  await expect(work).not.toBeChecked();
+  await expect(claude).toBeFocused();
+  expect(await option(page, 'hiddenAccounts')).toEqual(['claude@work']);
+
+  await page.keyboard.press('Space'); // and back: the shown account is ticked again, the hidden one is not
+  await expect(claude).toBeChecked();
+  await expect(home).toBeChecked();
+  await expect(work).not.toBeChecked();
+  await expect(claude).toBeFocused();
+  expect(await option(page, 'providers')).toEqual(['claude', 'codex']);
+  expect(await option(page, 'hiddenAccounts')).toEqual(['claude@work']);
+});
+
+test('the picker trims hidden ids the same way: ASCII white space only', async ({ page }) => {
+  await editor(page);
+  const probe = await inspect(page, { type: 'quotas', options: { providers: ['claude'], hiddenAccounts: ['\tclaude@home\n', '\uFEFFclaude@work'] } });
+  await expect(probe.getByRole('checkbox', { name: 'Claude (home)' })).not.toBeChecked(); // a tab and a line end are trimmed
+  await expect(probe.getByRole('checkbox', { name: 'Claude (work)' })).toBeChecked();     // U+FEFF stays: another id
 });
 
 test('a widget that follows the shared list cannot change its accounts, and keeps no hiddenAccounts', async ({ page }) => {

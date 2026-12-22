@@ -1292,7 +1292,9 @@ export function hiddenAccountsFor(o = {}) {
   if (!Array.isArray(o.providers) || !Array.isArray(o.hiddenAccounts)) return [];
   const ids = o.hiddenAccounts
     .filter((x) => typeof x === 'string')
-    .map((x) => x.trim())
+    // ASCII white space only, as Config.cs HiddenAccounts and settings.html trim: String.trim and .NET's Trim disagree on
+    // U+FEFF and U+0085, and a hand-edited id must hide the same card in the panel as in the agent
+    .map((x) => x.replace(/^[ \t\n\v\f\r]+|[ \t\n\v\f\r]+$/g, ''))
     .filter((x) => { const at = x.indexOf('@'); return at > 0 && at < x.length - 1; });
   return [...new Set(ids)].slice(0, MAX_HIDDEN_ACCOUNTS);
 }
