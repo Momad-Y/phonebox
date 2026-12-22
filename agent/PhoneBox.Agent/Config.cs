@@ -463,16 +463,16 @@ public sealed class AgentConfig
     /// <summary>The most accounts one widget can keep out of its cards.</summary>
     internal const int MaxHiddenAccounts = 32;
 
+    // ASCII white space only, as the panel and settings.html trim: .NET's Trim and JavaScript's trim disagree on U+FEFF
+    // and U+0085, and a hand-edited id must hide the same card in the agent as in the panel
+    private static readonly char[] AsciiSpace = [' ', '\t', '\n', '\v', '\f', '\r'];
+
     /// <summary>
     /// The cards a widget with its own Providers list keeps out (#2141): its <c>hiddenAccounts</c>, as the panel's
     /// <c>hiddenAccountsFor</c> reads them. Only <c>provider@label</c> ids count, so the main account is never hidden this
     /// way (unticking the provider does that). Trimmed, each once, the first <see cref="MaxHiddenAccounts"/>. A widget that
     /// follows the shared list has no list to hide from, and a missing or malformed value hides nothing.
     /// </summary>
-    // ASCII white space only, as the panel and settings.html trim: .NET's Trim and JavaScript's trim disagree on U+FEFF
-    // and U+0085, and a hand-edited id must hide the same card in the agent as in the panel
-    private static readonly char[] AsciiSpace = [' ', '\t', '\n', '\v', '\f', '\r'];
-
     internal static HashSet<string> HiddenAccounts(WidgetConfig w)
     {
         var hidden = new HashSet<string>(StringComparer.Ordinal);

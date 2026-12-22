@@ -217,6 +217,54 @@ test('the picker trims hidden ids the same way: ASCII white space only', async (
   await expect(probe.getByRole('checkbox', { name: 'Claude (work)' })).toBeChecked();     // U+FEFF stays: another id
 });
 
+test('an account hidden in every widget keeps its box after a save, so it can be shown again', async ({ page }) => {
+  await editor(page);
+  const probe = await inspect(page, { type: 'quotas', options: { providers: ['claude', 'codex'] } });
+  await probe.getByRole('checkbox', { name: 'Claude (work)' }).uncheck();
+  const saved = await page.evaluate(() => JSON.parse(JSON.stringify(window.__w)));
+  expect(saved.options.hiddenAccounts).toEqual(['claude@work']);
+
+  // reopened: the agent no longer reads the hidden account, so /api/quotas leaves it out
+  await page.evaluate((w) => {
+    document.getElementById('probe').remove();
+    window.fetch = (url, opts) => String(url).endsWith('/api/quotas')
+      ? Promise.resolve(Response.json({ providers: [{ id: 'claude@home', name: 'Claude (home)' }] }))
+      : Promise.reject(new Error('offline'));
+    window.__w = w;
+    const box = document.createElement('div');
+    box.id = 'probe';
+    box.append(optionField(w, widgetDef(w.type).options.find((o) => o.key === 'providers')));
+    document.body.prepend(box);
+  }, saved);
+  const reopened = page.locator('#probe');
+  await expect(reopened.getByRole('checkbox', { name: 'Claude (home)' })).toBeChecked();
+  const work = reopened.getByRole('checkbox', { name: 'Claude · work' });
+  await expect(work).not.toBeChecked();
+  await work.check();
+  expect(await hasOption(page, 'hiddenAccounts')).toBe(false);
+  expect(await option(page, 'providers')).toEqual(['claude', 'codex']);
+});
+
+test('accounts and Codex homes set up in Settings get a box under their ticked provider, even if the agent lists none', async ({ page }) => {
+  await editor(page);
+  await page.evaluate(() => {
+    cfg.quotaAccounts = [{ provider: 'zai', label: ' work ' }, { provider: 'kimi', label: 'side' }];
+    cfg.codexBar.extraCodexHomes = [{ label: 'play', dir: '~/.codex-play' }];
+    window.fetch = (url, opts) => String(url).endsWith('/api/quotas') ? Promise.resolve(Response.json({ providers: [] })) : Promise.reject(new Error('offline'));
+    window.__w = { type: 'quotas', options: { providers: ['zai', 'codex'] } };
+    const box = document.createElement('div');
+    box.id = 'probe';
+    box.append(optionField(window.__w, widgetDef('quotas').options.find((o) => o.key === 'providers')));
+    document.body.prepend(box);
+  });
+  const probe = page.locator('#probe');
+  await expect(probe.getByRole('checkbox', { name: /^Z\.ai · work$/ })).toBeChecked();
+  await expect(probe.getByRole('checkbox', { name: /^Codex · play$/ })).toBeChecked();
+  await expect(probe.getByRole('checkbox', { name: /· side$/ })).toHaveCount(0); // Kimi isn't ticked
+  await probe.getByRole('checkbox', { name: /^Z\.ai · work$/ }).uncheck();
+  expect(await option(page, 'hiddenAccounts')).toEqual(['zai@work']);
+});
+
 test('a widget that follows the shared list cannot change its accounts, and keeps no hiddenAccounts', async ({ page }) => {
   await editor(page);
   const probe = await inspect(page, { type: 'quotas', options: {} });

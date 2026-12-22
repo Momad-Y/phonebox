@@ -960,7 +960,8 @@ public sealed partial class QuotaMonitor(ConfigStore config, ILogger<QuotaMonito
                     CodexSessionsRoot = Path.Combine(home, "sessions"),
                 });
             }
-            x.Monitor.CodexTick();
+            // a home no widget shows (hidden in every one, #2141) is not read; its reader stays, with its live schedule
+            if (ShowsExtraCodex(h.Label)) x.Monitor.CodexTick();
             list.Add((h.Label, key, x));
         }
         _extraCodex = list;
@@ -971,8 +972,9 @@ public sealed partial class QuotaMonitor(ConfigStore config, ILogger<QuotaMonito
     internal async Task ExtraCodexLiveTickAsync(Func<string?> findTool,
         Func<System.Diagnostics.ProcessStartInfo, CancellationToken, Task<QuotaProvider>> read, long nowTicks, CancellationToken ct, bool woken = false)
     {
-        foreach (var (_, _, x) in _extraCodex)
+        foreach (var (label, _, x) in _extraCodex)
         {
+            if (!ShowsExtraCodex(label)) continue; // its schedule waits: shown again, it is asked when due
             if (!woken && nowTicks < x.NextLive) continue;
             // a folder that isn't there says so on its card (no earlier live reading stands in): Codex is not started for it
             var missing = !Directory.Exists(x.Home);
@@ -993,7 +995,10 @@ public sealed partial class QuotaMonitor(ConfigStore config, ILogger<QuotaMonito
         }
     }
 
-    private IEnumerable<QuotaProvider> ExtraCodexView(long now) => _extraCodex.Select(x =>
+    /// <summary>Whether an enabled page shows this extra Codex home's card (codex@label); always true without settings.</summary>
+    private bool ShowsExtraCodex(string label) => config is null || config.Get().ShowsQuota("codex@" + label);
+
+    private IEnumerable<QuotaProvider> ExtraCodexView(long now) => _extraCodex.Where(x => ShowsExtraCodex(x.Label)).Select(x =>
     {
         var p = x.Codex.Monitor.CodexSnapshot(now) ?? Fail("codex", "Codex", "No Codex sessions in this folder");
         // the phone gets the label, never the folder or a file in it, even when a file error names one

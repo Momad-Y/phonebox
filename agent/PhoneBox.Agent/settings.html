@@ -4144,8 +4144,9 @@ function optionField(w, o, onValChange, stack) {
           if (!drives) {
             // an account's box follows its provider's tick: draw the boxes again, hiddenAccounts as they are, and keep
             // the focus on the box just used
-            if (isAccount(k) || !currentChoices.some(([c]) => isAccount(c))) return;
-            renderChoices(currentChoices);
+            const redrawn = withSaved(currentChoices);
+            if (isAccount(k) || !redrawn.some(([c]) => isAccount(c))) return;
+            renderChoices(redrawn);
             if (keepFocus) optsBox.querySelector(`input[value="${CSS.escape(k)}"]`)?.focus({ preventScroll: true });
             return;
           }
@@ -4156,9 +4157,28 @@ function optionField(w, o, onValChange, stack) {
           }
         } }), l)));
       };
+      // Accounts the agent may leave out of /api/quotas: one hidden in every widget is not read, so it isn't listed there,
+      // and its box must stay to show it again. The saved hidden ids, and the accounts and Codex homes set up in Settings
+      // for a ticked provider, always get a box.
+      const knownAccounts = () => {
+        if (o.key !== 'providers') return [];
+        const name = (id) => {
+          const at = id.indexOf('@');
+          const p = id.slice(0, at);
+          return `${baseChoices.find((c) => c[0] === p)?.[1] || p} · ${id.slice(at + 1)}`;
+        };
+        const label = (x) => typeof x?.label === 'string' ? x.label.trim() : '';
+        const ids = [
+          ...hiddenNow(),
+          ...(Array.isArray(cfg.quotaAccounts) ? cfg.quotaAccounts : []).filter((a) => typeof a?.provider === 'string' && label(a)).map((a) => `${a.provider}@${label(a)}`),
+          ...(Array.isArray(cfg.codexBar?.extraCodexHomes) ? cfg.codexBar.extraCodexHomes : []).filter(label).map((x) => `codex@${label(x)}`),
+        ];
+        return ids.filter((id) => hiddenNow().includes(id) || cur().includes(providerOf(id))).map((id) => [id, name(id)]);
+      };
       const withSaved = (list) => {
         const seen = new Set(list.map((c) => c[0]));
         const out = [...list];
+        for (const [id, l] of knownAccounts()) if (!seen.has(id)) { seen.add(id); out.push([id, l]); }
         for (const id of cur()) if (id && !seen.has(id)) { seen.add(id); out.push([id, id]); }
         return out;
       };

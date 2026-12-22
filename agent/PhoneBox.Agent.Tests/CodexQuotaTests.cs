@@ -197,6 +197,41 @@ public sealed class CodexQuotaTests : IDisposable
     }
 
     [Fact]
+    public async Task AnExtraHomeHiddenInEveryWidgetIsNotReadAndComesBackWhenShown()
+    {
+        // #2141: a home whose card no widget shows has its sessions and its live lookup left alone, its reader kept
+        var path = Path.Combine(_homes, "config.json");
+        void Widgets(string hidden)
+        {
+            File.WriteAllText(path, $$$"""{"codexBar":{"codexLiveQuota":true,"providers":["codex"]},"pages":[{"id":"p","title":"P","enabled":true,"widgets":[{"id":"w","type":"quotas","enabled":true,"options":{"providers":["codex"],"hiddenAccounts":[{{{hidden}}}]}}]}]}""");
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(Directory.GetFiles(_homes).Length + hidden.Length));
+        }
+        Widgets("\"codex@work\"");
+        var agent = new QuotaMonitor(new ConfigStore(path), NullLogger<QuotaMonitor>.Instance) { CodexSessionsRoot = _root };
+        var workHome = Home("work", 42);
+        var playHome = Home("play", 30);
+        ClaudeCredentialDir[] homes = [new() { Label = "work", Dir = workHome }, new() { Label = "play", Dir = playHome }];
+        var asked = new List<string?>();
+        Task<QuotaProvider> Read(System.Diagnostics.ProcessStartInfo start, CancellationToken ct)
+        {
+            asked.Add(start.Environment["CODEX_HOME"]);
+            throw new IOException("offline");
+        }
+
+        agent.ExtraCodexTick(homes);
+        await agent.ExtraCodexLiveTickAsync(() => "codex", Read, 1_000_000, default);
+        Assert.DoesNotContain(agent.Snapshot(), p => p.Id == "codex@work");
+        Assert.Equal(30, Assert.Single(agent.Snapshot(), p => p.Id == "codex@play").Limits.Single(l => l.Label == "5-hour").Percent);
+        Assert.Equal([playHome], asked); // codex app-server is not started for the hidden home
+
+        Widgets("");
+        agent.ExtraCodexTick(homes);
+        await agent.ExtraCodexLiveTickAsync(() => "codex", Read, 1_000_000 + 1, default);
+        Assert.Equal(42, Assert.Single(agent.Snapshot(), p => p.Id == "codex@work").Limits.Single(l => l.Label == "5-hour").Percent);
+        Assert.Equal([playHome, workHome], asked); // shown again: due at once, while play waits out its back-off
+    }
+
+    [Fact]
     public void ALockedLogKeepsTheLastReading()
     {
         if (!OperatingSystem.IsWindows()) return; // FileShare.None only locks other readers on Windows
