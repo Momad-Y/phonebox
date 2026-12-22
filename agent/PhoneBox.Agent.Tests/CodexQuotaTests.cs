@@ -224,7 +224,10 @@ public sealed class CodexQuotaTests : IDisposable
         Assert.Equal(30, Assert.Single(agent.Snapshot(), p => p.Id == "codex@play").Limits.Single(l => l.Label == "5-hour").Percent);
         Assert.Equal([playHome], asked); // codex app-server is not started for the hidden home
 
+        // shown again but not ticked yet: the card has no reading, so the hidden passes read none of its session files
         Widgets("");
+        var unread = Assert.Single(agent.Snapshot(), p => p.Id == "codex@work");
+        Assert.Empty(unread.Limits);
         agent.ExtraCodexTick(homes);
         await agent.ExtraCodexLiveTickAsync(() => "codex", Read, 1_000_000 + 1, default);
         Assert.Equal(42, Assert.Single(agent.Snapshot(), p => p.Id == "codex@work").Limits.Single(l => l.Label == "5-hour").Percent);

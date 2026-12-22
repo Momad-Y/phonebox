@@ -4107,6 +4107,7 @@ function optionField(w, o, onValChange, stack) {
       const canFollow = o.key === 'providers' && FOLLOWS_SHARED.has(w.type);
       const following = () => canFollow && followsShared(w);
       let currentChoices = [...(o.choices || [])];
+      const listed = new Set(); // the account ids /api/quotas reported
       // Accounts of a provider ("claude@work", #2141): with the provider itself in the list an account shows unless the
       // widget hides it (hiddenAccounts); without it, the list names the accounts that show, as before.
       const isAccount = (k) => o.key === 'providers' && String(k).includes('@');
@@ -4144,9 +4145,11 @@ function optionField(w, o, onValChange, stack) {
           if (!drives) {
             // an account's box follows its provider's tick: draw the boxes again, hiddenAccounts as they are, and keep
             // the focus on the box just used
-            const redrawn = withSaved(currentChoices);
-            if (isAccount(k) || !redrawn.some(([c]) => isAccount(c))) return;
-            renderChoices(redrawn);
+            // a box added only because its provider was ticked (an account set up in Settings that the agent doesn't
+            // list) goes with the provider; one the agent lists stays, so it can be picked alone as before
+            if (isAccount(k)) return;
+            renderChoices(withSaved(currentChoices.filter(([c]) => !isAccount(c) || listed.has(c) || hiddenNow().includes(c)
+              || cur().includes(c) || cur().includes(providerOf(c)))));
             if (keepFocus) optsBox.querySelector(`input[value="${CSS.escape(k)}"]`)?.focus({ preventScroll: true });
             return;
           }
@@ -4189,6 +4192,7 @@ function optionField(w, o, onValChange, stack) {
           const seen = new Set(baseChoices.map((c) => c[0]));
           const merged = [...baseChoices];
           for (const p of (data?.providers || [])) {
+            if (p?.id) listed.add(p.id);
             if (p?.id && !seen.has(p.id)) {
               seen.add(p.id);
               merged.push([p.id, p.name || p.id]);

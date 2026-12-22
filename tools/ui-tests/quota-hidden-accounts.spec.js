@@ -263,6 +263,21 @@ test('accounts and Codex homes set up in Settings get a box under their ticked p
   await expect(probe.getByRole('checkbox', { name: /· side$/ })).toHaveCount(0); // Kimi isn't ticked
   await probe.getByRole('checkbox', { name: /^Z\.ai · work$/ }).uncheck();
   expect(await option(page, 'hiddenAccounts')).toEqual(['zai@work']);
+  // unticking Codex takes its home's box with it (the agent doesn't list it); the hidden Z.ai account keeps its box
+  await probe.getByRole('checkbox', { name: 'Codex', exact: true }).uncheck();
+  await expect(probe.getByRole('checkbox', { name: /^Codex · play$/ })).toHaveCount(0);
+  await expect(probe.getByRole('checkbox', { name: /^Z\.ai · work$/ })).toHaveCount(1);
+});
+
+test('an account the agent lists stays after its provider is unticked, and can be picked alone as before', async ({ page }) => {
+  await editor(page);
+  const probe = await inspect(page, { type: 'quotas', options: { providers: ['claude', 'codex'] } });
+  await probe.getByRole('checkbox', { name: 'Claude', exact: true }).uncheck();
+  const work = probe.getByRole('checkbox', { name: 'Claude (work)' });
+  await expect(work).not.toBeChecked();
+  await work.check();
+  expect(await option(page, 'providers')).toEqual(expect.arrayContaining(['codex', 'claude@work']));
+  expect(await option(page, 'providers')).not.toContain('claude');
 });
 
 test('a widget that follows the shared list cannot change its accounts, and keeps no hiddenAccounts', async ({ page }) => {
