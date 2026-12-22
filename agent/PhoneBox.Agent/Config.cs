@@ -468,6 +468,9 @@ public sealed class AgentConfig
         && Widgets(enabledPagesOnly: true).Any(w => (w.Type is "codexbar" or "quotas" || w.Type == "clock" && w.Bool("status") != false)
             && HiddenAccounts(w).Contains(id));
 
+    /// <summary>Whether an enabled rule watches a quota's level or errors ("quota-stale" looks only at what a page shows).</summary>
+    internal bool HasQuotaRule() => Rules.Any(r => r.Enabled && (r.Uses("quota-above") || r.Uses("quota-below") || r.Uses("quota-error")));
+
     /// <summary>The most accounts one widget can keep out of its cards.</summary>
     internal const int MaxHiddenAccounts = 32;
 
@@ -517,7 +520,7 @@ public sealed class AgentConfig
     private static bool ProviderMatches(string? chosen, string id)
         => chosen == id || (chosen is not null && chosen.StartsWith(id + "@", StringComparison.Ordinal));
 
-    private bool ShowProviderQuota(string id) => Widgets(enabledPagesOnly: true)
+    internal bool ShowProviderQuota(string id) => Widgets(enabledPagesOnly: true)
         .Any(w => w.Type switch
         {
             "codexbar" or "quotas" => ProviderSelected(w, id),

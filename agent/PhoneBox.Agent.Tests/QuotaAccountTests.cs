@@ -769,6 +769,28 @@ public sealed class QuotaAccountTests : IDisposable
         File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(minutes));
     }
 
+    [Theory] // 0.12.0 read every account of a shown provider, so a rule could watch one that no widget picks
+    [InlineData("""{"id":"r","enabled":true,"when":"quota-above","match":"zai@work"}""", """["zai@personal"]""", true)]
+    [InlineData("""{"id":"r","enabled":true,"when":"any","conditions":[{"when":"idle"},{"when":"quota-error"}]}""", """["zai@personal"]""", true)]
+    [InlineData("""{"id":"r","enabled":false,"when":"quota-above","match":"zai@work"}""", """["zai@personal"]""", false)] // off
+    [InlineData("""{"id":"r","enabled":true,"when":"idle"}""", """["zai@personal"]""", false)]                                  // another rule
+    [InlineData("""{"id":"r","enabled":true,"when":"quota-above","match":"zai@work"}""", """["claude"]""", false)]               // the provider isn't shown
+    [InlineData("""{"id":"r","enabled":true,"when":"quota-above","match":"zai@work"}""", """["zai"],"hiddenAccounts":["zai@work"]""", false)] // hidden
+    public async Task AQuotaRuleKeepsAnAccountNoWidgetPicksRead(string rule, string providers, bool read)
+    {
+        var path = Path.Combine(_root, $"rule-{Guid.NewGuid():N}.json");
+        await File.WriteAllTextAsync(path, HiddenConfig($$$"""{"id":"a","type":"quotas","enabled":true,"options":{"providers":{{{providers}}}}}""")[..^1] + $$""","rules":[{{rule}}]}""");
+        var store = new ConfigStore(path);
+        Assert.Single(store.Get().Rules);
+        var http = new Script { Reply = _ => Json(Body) };
+        var agent = new QuotaMonitor(store, new ListLog()) { HttpHandler = http };
+
+        await agent.ExtraAccountsTickAsync(store.Get().QuotaAccounts, Now, default);
+
+        Assert.Equal(read, http.Tokens.Contains(WorkKey));
+        Assert.Equal(read, agent.Snapshot(Now).Any(p => p.Id == "zai@work"));
+    }
+
     [Fact]
     public async Task AnAccountHiddenInEveryWidgetIsNotRead()
     {
