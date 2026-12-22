@@ -442,8 +442,8 @@ To keep single accounts out of one widget, give that widget its own list (untick
 the accounts under the provider: with the provider ticked, its accounts show as ticked and unticking one hides just that
 card, while the provider's own card stays. The widget saves them as `hiddenAccounts` (`provider@label` ids, at most 32).
 Unticking the provider hides it with all its accounts, as before. A card hidden in one widget is still read while another
-widget shows it, and not once no widget does (an extra Codex home too); an extra Claude Code folder is the exception,
-read whatever the widgets show, and its own **No quota card** box stops that. A hidden account keeps its box in the
+widget shows it, and not once no widget does. An extra Codex home that no widget mentions is still read, for the quota
+rules; hidden this way, it is not. An extra Claude Code folder is the exception, read whatever the widgets show, and its own **No quota card** box stops that. A hidden account keeps its box in the
 widget's list, so it can be ticked again. Widgets that follow the shared list show every account of the providers
 ticked under **Tracked AI services**. An app version that doesn't know `hiddenAccounts` shows a hidden card only while
 the agent still reads it, that is while another widget shows it.

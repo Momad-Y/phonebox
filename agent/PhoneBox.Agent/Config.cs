@@ -460,6 +460,14 @@ public sealed class AgentConfig
         return CodexBar.Providers.Any(p => p == id || p == provider);
     }
 
+    /// <summary>
+    /// True when a widget on an enabled page hides this account (<c>hiddenAccounts</c>) and none shows it. An account no
+    /// widget mentions is not hidden: quota rules and the API may still use it.
+    /// </summary>
+    internal bool HidesQuota(string id) => !ShowsQuota(id)
+        && Widgets(enabledPagesOnly: true).Any(w => (w.Type is "codexbar" or "quotas" || w.Type == "clock" && w.Bool("status") != false)
+            && HiddenAccounts(w).Contains(id));
+
     /// <summary>The most accounts one widget can keep out of its cards.</summary>
     internal const int MaxHiddenAccounts = 32;
 

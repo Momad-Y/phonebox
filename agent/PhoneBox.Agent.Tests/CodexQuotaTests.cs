@@ -234,6 +234,22 @@ public sealed class CodexQuotaTests : IDisposable
         Assert.Equal([playHome, workHome], asked); // shown again: due at once, while play waits out its back-off
     }
 
+    [Theory] // a quota rule may watch a home that no widget shows: only hiding it stops the reading (#2143)
+    [InlineData("[]")]
+    [InlineData("""[{"id":"w","type":"quotaring","enabled":true,"options":{"provider":"claude"}}]""")]
+    [InlineData("""[{"id":"w","type":"quotas","enabled":true,"options":{"providers":["claude"]}}]""")]
+    public async Task AnExtraHomeNoWidgetMentionsIsStillRead(string widgets)
+    {
+        var path = Path.Combine(_homes, "config.json");
+        File.WriteAllText(path, $$"""{"codexBar":{"codexLiveQuota":true,"providers":["codex"]},"pages":[{"id":"p","title":"P","enabled":true,"widgets":{{widgets}}}]}""");
+        var agent = new QuotaMonitor(new ConfigStore(path), NullLogger<QuotaMonitor>.Instance) { CodexSessionsRoot = _root };
+        var asked = 0;
+        agent.ExtraCodexTick([new() { Label = "work", Dir = Home("work", 42) }]);
+        await agent.ExtraCodexLiveTickAsync(() => "codex", (_, _) => { asked++; throw new IOException("offline"); }, 1_000_000, default);
+        Assert.Equal(42, Assert.Single(agent.Snapshot(), p => p.Id == "codex@work").Limits.Single(l => l.Label == "5-hour").Percent);
+        Assert.Equal(1, asked);
+    }
+
     [Fact]
     public void ALockedLogKeepsTheLastReading()
     {

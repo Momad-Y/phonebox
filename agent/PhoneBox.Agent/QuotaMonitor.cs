@@ -960,8 +960,8 @@ public sealed partial class QuotaMonitor(ConfigStore config, ILogger<QuotaMonito
                     CodexSessionsRoot = Path.Combine(home, "sessions"),
                 });
             }
-            // a home no widget shows (hidden in every one, #2141) is not read; its reader stays, with its live schedule
-            if (ShowsExtraCodex(h.Label)) x.Monitor.CodexTick();
+            // a home hidden wherever it would show (#2141) is not read; its reader stays, with its live schedule
+            if (ReadsExtraCodex(h.Label)) x.Monitor.CodexTick();
             list.Add((h.Label, key, x));
         }
         _extraCodex = list;
@@ -974,7 +974,7 @@ public sealed partial class QuotaMonitor(ConfigStore config, ILogger<QuotaMonito
     {
         foreach (var (label, _, x) in _extraCodex)
         {
-            if (!ShowsExtraCodex(label)) continue; // its schedule waits: shown again, it is asked when due
+            if (!ReadsExtraCodex(label)) continue; // its schedule waits: shown again, it is asked when due
             if (!woken && nowTicks < x.NextLive) continue;
             // a folder that isn't there says so on its card (no earlier live reading stands in): Codex is not started for it
             var missing = !Directory.Exists(x.Home);
@@ -995,10 +995,13 @@ public sealed partial class QuotaMonitor(ConfigStore config, ILogger<QuotaMonito
         }
     }
 
-    /// <summary>Whether an enabled page shows this extra Codex home's card (codex@label); always true without settings.</summary>
-    private bool ShowsExtraCodex(string label) => config is null || config.Get().ShowsQuota("codex@" + label);
+    /// <summary>
+    /// Whether this extra Codex home is read: always, as a quota rule may watch it with no widget showing it, unless the user
+    /// hid it and no widget shows it.
+    /// </summary>
+    private bool ReadsExtraCodex(string label) => config is null || !config.Get().HidesQuota("codex@" + label);
 
-    private IEnumerable<QuotaProvider> ExtraCodexView(long now) => _extraCodex.Where(x => ShowsExtraCodex(x.Label)).Select(x =>
+    private IEnumerable<QuotaProvider> ExtraCodexView(long now) => _extraCodex.Where(x => ReadsExtraCodex(x.Label)).Select(x =>
     {
         var p = x.Codex.Monitor.CodexSnapshot(now) ?? Fail("codex", "Codex", "No Codex sessions in this folder");
         // the phone gets the label, never the folder or a file in it, even when a file error names one
